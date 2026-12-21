@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dev-dist/
+*.local
+.env*
+.DS_Store
+# Never commit notes or vault output into this public repo
+*.md.private
+vault.json
+*.bin
