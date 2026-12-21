@@ -136,13 +136,35 @@ function rangeFor(s: Sentence): Range | null {
 
 // ---------------------------------------------------------------- voices
 
+/** Apple's novelty voices: never offered. */
+const NOVELTY = new Set(
+  [
+    "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Good News", "Jester", "Organ",
+    "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox", "Deranged", "Hysterical", "Pipe Organ", "Junior", "Ralph",
+    "Fred", "Kathy", "Princess",
+  ].map((n) => n.toLowerCase()),
+);
+/** Older, robotic-sounding voices: offered, but ranked last. */
+const ROBOTIC = new Set(["eddy", "flo", "grandma", "grandpa", "reed", "rocko", "sandy", "shelley"]);
+
+const baseName = (v: SpeechSynthesisVoice) => v.name.replace(/\s*\(.*\)\s*$/, "").trim().toLowerCase();
+
+/** English voices, best first: downloaded Premium/Enhanced, then the system default and local voices. */
 export function englishVoices(): SpeechSynthesisVoice[] {
   if (!("speechSynthesis" in window)) return [];
-  const rank = (v: SpeechSynthesisVoice) =>
-    (/premium/i.test(v.name) ? 0 : /enhanced/i.test(v.name) ? 1 : 2) * 10 + (v.localService ? 0 : 1);
+  const lang = (navigator.language || "en-GB").toLowerCase();
+  const rank = (v: SpeechSynthesisVoice) => {
+    const name = baseName(v);
+    let r = /premium/i.test(v.name) ? 0 : /enhanced/i.test(v.name) ? 10 : 20;
+    if (ROBOTIC.has(name)) r += 50;
+    if (v.default) r -= 3;
+    if (v.lang.toLowerCase() === lang) r -= 2;
+    if (!v.localService) r += 1;
+    return r;
+  };
   return speechSynthesis
     .getVoices()
-    .filter((v) => v.lang.toLowerCase().startsWith("en"))
+    .filter((v) => v.lang.toLowerCase().startsWith("en") && !NOVELTY.has(baseName(v)))
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 

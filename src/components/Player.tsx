@@ -65,6 +65,7 @@ export function Player({ article, noteId, progress, onClose }: Props) {
     return () => speechSynthesis.removeEventListener("voiceschanged", load);
   }, []);
 
+  // A saved choice wins; otherwise (or if it is no longer offered) take the best-ranked voice.
   const voice = useMemo(
     () => voices.find((v) => v.voiceURI === settings.voiceURI) ?? voices[0] ?? null,
     [voices, settings.voiceURI],
