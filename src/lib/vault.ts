@@ -28,8 +28,15 @@ export type Phase =
   | { kind: "loading" }
   | { kind: "setup"; error?: string }
   | { kind: "unlock"; error?: string; notice?: string }
-  | { kind: "ready"; bundle: NotesBundle; status: string; offline: boolean }
+  | { kind: "ready"; bundle: NotesBundle; status: string; offline: boolean; session: Session }
   | { kind: "error"; message: string };
+
+/** What an unlocked app needs to read and write the vault. */
+export interface Session {
+  key: CryptoKey;
+  /** null when this device has no working token. */
+  source: VaultSource | null;
+}
 
 const td = new TextDecoder();
 let pendingToken: string | null = null;
@@ -107,8 +114,9 @@ async function openWithKey(key: CryptoKey): Promise<Phase> {
   if (!cfg) return { kind: "setup" };
   let status = "Up to date";
   let offline = false;
+  let source: VaultSource | null = null;
   try {
-    const source = await sourceFor(cfg, key);
+    source = await sourceFor(cfg, key);
     const remote = await fetchHeader(source);
     const cached = await idbGet<VaultHeader>("header");
     if (cached && remote.wrappedKey.data !== cached.wrappedKey.data) {
@@ -139,7 +147,7 @@ async function openWithKey(key: CryptoKey): Promise<Phase> {
   if (!blob) return { kind: "error", message: "No notes on this device yet. Connect to the internet and reopen." };
   try {
     const bundle = await decryptJson<NotesBundle>(key, blob, "notes.bin");
-    return { kind: "ready", bundle, status, offline };
+    return { kind: "ready", bundle, status, offline, session: { key, source } };
   } catch {
     await idbDel("key");
     return { kind: "unlock", error: "Could not open the saved notes with that key." };
