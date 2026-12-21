@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../components/Markdown.tsx";
+import { Player } from "../components/Player.tsx";
+import { createProgressStore, type ProgressStore, type ProgressView } from "../lib/progress.ts";
+import { speechSupported } from "../lib/speech.ts";
+import type { SyncedStore, SyncedView } from "../lib/synced-store.ts";
 import {
   buildTree,
   countNotes,
@@ -11,7 +15,7 @@ import {
   type TopicNode,
 } from "../lib/content.ts";
 import { noteHref, topicHref, useHashRoute, videoHref, videosHref, type Route } from "../lib/route.ts";
-import { VideoStore, type VideosView } from "../lib/video-store.ts";
+import { createVideoStore, type VideoStore, type VideosView } from "../lib/video-store.ts";
 import type { Video } from "../lib/videos.ts";
 import type { Session } from "../lib/vault.ts";
 import { VideosPage, VideoView } from "./Videos.tsx";
@@ -24,19 +28,23 @@ interface Props {
   onLock: () => void;
 }
 
-function useVideos(session: Session): [VideoStore, VideosView] {
-  const store = useMemo(() => new VideoStore(session.key, session.source), [session]);
+function useSynced<D, O>(create: () => SyncedStore<D, O>, deps: unknown[]): [SyncedStore<D, O>, SyncedView<D>] {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const store = useMemo(create, deps);
   const [view, setView] = useState(() => store.view());
   useEffect(() => {
     const unsubscribe = store.subscribe(setView);
     void store.load();
     const retry = () => document.visibilityState === "visible" && void store.sync();
+    const flush = () => document.visibilityState === "hidden" && void store.sync();
     addEventListener("online", retry);
     document.addEventListener("visibilitychange", retry);
+    document.addEventListener("visibilitychange", flush);
     return () => {
       unsubscribe();
       removeEventListener("online", retry);
       document.removeEventListener("visibilitychange", retry);
+      document.removeEventListener("visibilitychange", flush);
     };
   }, [store]);
   return [store, view];
@@ -48,7 +56,14 @@ export function Library({ bundle, status, offline, session, onLock }: Props) {
   const byId = useMemo(() => new Map(bundle.notes.map((n) => [n.id, n])), [bundle]);
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState(false);
-  const [videoStore, videos] = useVideos(session);
+  const [videoStore, videos] = useSynced(() => createVideoStore(session.key, session.source), [session]) as [
+    VideoStore,
+    VideosView,
+  ];
+  const [progressStore, progress] = useSynced(() => createProgressStore(session.key, session.source), [session]) as [
+    ProgressStore,
+    ProgressView,
+  ];
   const toWatch = videos.doc.videos.filter((v) => v.status === "unwatched").length;
 
   useEffect(() => {
@@ -103,7 +118,7 @@ export function Library({ bundle, status, offline, session, onLock }: Props) {
         {query.trim() ? (
           <SearchResults notes={bundle.notes} videos={videos.doc.videos} query={query} />
         ) : note ? (
-          <NoteView key={note.id} note={note} />
+          <NoteView key={note.id} note={note} progress={progress} progressStore={progressStore} />
         ) : topic ? (
           <TopicView topic={topic} />
         ) : route.kind === "videos" ? (
@@ -113,7 +128,7 @@ export function Library({ bundle, status, offline, session, onLock }: Props) {
         ) : route.kind === "video" && !videos.loaded ? (
           <p className="muted">Loading…</p>
         ) : route.kind === "home" ? (
-          <Home tree={tree} notes={bundle.notes} toWatch={toWatch} />
+          <Home tree={tree} notes={bundle.notes} toWatch={toWatch} progress={progress} byId={byId} />
         ) : (
           <p className="muted">That page does not exist any more.</p>
         )}
@@ -180,10 +195,40 @@ function formatDate(iso?: string) {
   return isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-function Home({ tree, notes, toWatch }: { tree: TopicNode; notes: Note[]; toWatch: number }) {
+interface HomeProps {
+  tree: TopicNode;
+  notes: Note[];
+  toWatch: number;
+  progress: ProgressView;
+  byId: Map<string, Note>;
+}
+
+function Home({ tree, notes, toWatch, progress, byId }: HomeProps) {
   const recent = [...notes].sort((a, b) => (b.updated ?? "").localeCompare(a.updated ?? "")).slice(0, 6);
+  const listening = Object.entries(progress.doc.notes)
+    .filter(([id, p]) => byId.has(id) && p.index < p.total - 1 && p.index > 0)
+    .sort((a, b) => b[1].at.localeCompare(a[1].at))
+    .slice(0, 3);
   return (
     <div className="page">
+      {listening.length > 0 && (
+        <>
+          <h2 className="first">Continue listening</h2>
+          <ul className="note-list">
+            {listening.map(([id, p]) => (
+              <li key={id}>
+                <a href={noteHref(id)}>
+                  <span>{byId.get(id)!.title}</span>
+                  <span className="muted small">
+                    {p.section ? `${p.section} · ` : ""}
+                    {Math.round((p.index / p.total) * 100)}% done
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h1>Topics</h1>
       <div className="cards">
         <a className="topic-card videos-card" href={videosHref}>
@@ -246,9 +291,12 @@ interface Heading {
   depth: number;
 }
 
-function NoteView({ note }: { note: Note }) {
+function NoteView({ note, progress, progressStore }: { note: Note; progress: ProgressView; progressStore: ProgressStore }) {
   const article = useRef<HTMLElement>(null);
   const [outline, setOutline] = useState<Heading[]>([]);
+  const [listening, setListening] = useState(false);
+  const saved = progress.doc.notes[note.id];
+  const canResume = saved && saved.index > 0 && saved.index < saved.total - 1;
   const ownH1 = /^\s*#\s/.test(note.body);
 
   useEffect(() => {
@@ -262,6 +310,14 @@ function NoteView({ note }: { note: Note }) {
   return (
     <div className="page note">
       <Breadcrumb path={note.topicPath} />
+      {speechSupported() && !listening && (
+        <button className="listen-btn" onClick={() => setListening(true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          {canResume ? `Resume${saved.section ? ` · ${saved.section}` : ""}` : "Listen"}
+        </button>
+      )}
       {outline.length > 2 && (
         <details className="outline">
           <summary>On this page · {outline.length} sections</summary>
@@ -281,6 +337,14 @@ function NoteView({ note }: { note: Note }) {
         <Markdown body={note.body} />
       </article>
       {note.updated && <p className="muted small">Updated {formatDate(note.updated)}</p>}
+      {listening && article.current && (
+        <Player
+          article={article.current}
+          noteId={note.id}
+          progress={progressStore}
+          onClose={() => setListening(false)}
+        />
+      )}
     </div>
   );
 }
