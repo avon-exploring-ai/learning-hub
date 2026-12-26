@@ -25,8 +25,13 @@ export function promptHidden(question: string): Promise<string> {
       for (const c of chunk) {
         if (c === "\r" || c === "\n") return finish(), resolve(buf);
         if (c === "\u0003") return finish(), reject(new Error("Cancelled"));
-        if (c === "\u007f" || c === "\b") buf = buf.slice(0, -1);
-        else buf += c;
+        if (c === "\u007f" || c === "\b") {
+          if (buf) process.stdout.write("\b \b");
+          buf = buf.slice(0, -1);
+        } else if (c >= " ") {
+          buf += c;
+          process.stdout.write("•");
+        }
       }
     };
     stdin.setRawMode(true);

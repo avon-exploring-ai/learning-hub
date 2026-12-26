@@ -14,10 +14,16 @@ They are stored encrypted in a separate private repository and decrypted only on
 ## Everyday use
 
 ```sh
-npm run vault     # encrypt the notes folder into learning-hub-data (asks for the passphrase)
-npm run dev       # run the app locally against learning-hub-data
+npm run sync                         # publish note changes to every device (asks for the passphrase)
+npm run add-videos -- LIST.txt       # add videos from a list of "title line, then link"; skips ones already saved
+npm run dev                          # run the app locally against learning-hub-data
 npm test
 ```
+
+In the notes folder, a folder is a topic and a subfolder a subtopic. Names starting with `_` are
+ignored (drafts, `_inbox`, `_archive`). If the folder is a git repo, each sync commits a snapshot of
+it first, so any change can be undone with git. Moving or renaming a note changes its link and
+resets its listening position.
 
 Note frontmatter (all optional):
 

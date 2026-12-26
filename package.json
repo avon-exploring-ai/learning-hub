@@ -10,7 +10,6 @@
     "test": "vitest run",
     "vault": "node scripts/build-vault.ts",
     "sync": "node scripts/sync.ts",
-    "import-videos": "node scripts/import-videos.ts",
     "add-videos": "node scripts/add-videos.ts"
   },
   "dependencies": {

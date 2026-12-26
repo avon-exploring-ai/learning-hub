@@ -1,13 +1,14 @@
 /**
  * One command to publish note changes to every device:
  * pull the vault repo (the phone may have saved videos), re-encrypt the
- * notes, then commit and push.
+ * notes, then commit and push. If the notes folder is a git repo, a
+ * snapshot of it is committed first so every sync can be undone.
  *
  *   npm run sync
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { DEFAULT_VAULT } from "./vault-cli.ts";
+import { DEFAULT_NOTES, DEFAULT_VAULT } from "./vault-cli.ts";
 
 const vault = process.env.LH_VAULT_DIR ?? DEFAULT_VAULT;
 
@@ -20,6 +21,11 @@ function run(cmd: string, args: string[], cwd: string, allowFail = false) {
   return r.status === 0;
 }
 
+if (spawnSync("git", ["rev-parse", "--git-dir"], { cwd: DEFAULT_NOTES, stdio: "ignore" }).status === 0) {
+  run("git", ["add", "-A"], DEFAULT_NOTES);
+  const clean = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: DEFAULT_NOTES }).status === 0;
+  if (!clean) run("git", ["commit", "--quiet", "-m", `Sync ${new Date().toISOString().slice(0, 16).replace("T", " ")}`], DEFAULT_NOTES);
+}
 run("git", ["pull", "--rebase", "--quiet"], vault);
 run(process.execPath, [path.join(import.meta.dirname, "build-vault.ts"), "--out", vault], process.cwd());
 run("git", ["add", "vault.json", "notes.bin"], vault);

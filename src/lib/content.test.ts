@@ -28,6 +28,12 @@ describe("parseNote", () => {
     expect(n.title).toBe("sort");
   });
 
+  it("without a title, uses a first-line heading before the file name", () => {
+    expect(parseNote("a/lesson-x.md", "\n# **LangGraph** notes\n\nBody").title).toBe("LangGraph notes");
+    expect(parseNote("a/lesson-x.md", "Intro\n# Later heading").title).toBe("lesson-x");
+    expect(parseNote("a/lesson-x.md", "### Small heading").title).toBe("lesson-x");
+  });
+
   it("treats only a literal true as public", () => {
     expect(parseNote("a.md", "---\npublish: yes please\n---\n").publish).toBe(false);
   });

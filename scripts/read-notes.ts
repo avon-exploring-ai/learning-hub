@@ -12,6 +12,13 @@ function asDate(value: unknown): string | undefined {
 }
 
 /** Parse one Markdown file. relPath uses "/" separators, e.g. "Gen AI/rag.md". */
+/** The text of a "# Heading" on the note's first non-blank line, without emphasis marks. */
+export function leadingH1(body: string): string | undefined {
+  const m = /^\s*#\s+(.+?)\s*#*\s*$/m.exec(body.trimStart().split("\n", 1)[0]);
+  const text = m?.[1].replace(/[*_]{1,3}(.+?)[*_]{1,3}/g, "$1").trim();
+  return text || undefined;
+}
+
 export function parseNote(relPath: string, text: string): Note {
   const parts = relPath.split("/");
   const file = parts.pop()!;
@@ -27,7 +34,7 @@ export function parseNote(relPath: string, text: string): Note {
   return {
     id: [...parts, stem].map(slugify).join("/"),
     topicPath: parts,
-    title: (typeof meta.title === "string" && meta.title.trim() ? meta.title.trim() : stem).replace(/`/g, ""),
+    title: (typeof meta.title === "string" && meta.title.trim() ? meta.title.trim() : (leadingH1(body) ?? stem)).replace(/`/g, ""),
     publish: meta.publish === true,
     order: typeof meta.order === "number" ? meta.order : undefined,
     created: asDate(meta.created),
